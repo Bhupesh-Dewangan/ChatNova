@@ -16,7 +16,7 @@ router.use(arcjetProtection, protectRoute);
 
 router.get("/contacts", getAllContacts);
 router.get("/chats", getChatPartners);
-router.get("/:id", getMessagesByUserId);
-router.post("/send/:id", sendMessage);
+router.get("/user/:userId", getMessagesByUserId);
+router.post("/send/:userId", sendMessage);
 
 export default router;

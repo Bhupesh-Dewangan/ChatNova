@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node scripts/test-apis.mjs",
+    "test:api": "node scripts/test-apis.mjs",
     "start": "node src/server.js",
     "dev": "nodemon src/server.js"
   },

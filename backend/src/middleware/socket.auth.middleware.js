@@ -5,10 +5,12 @@ import { ENV } from "../lib/env.js";
 export const socketAuthMiddleware = async (socket, next) => {
   try {
     // extract token from http-only cookies
-    const token = socket.handshake.headers.cookie
-      ?.split("; ")
-      .find((row) => row.startsWith("jwt="))
-      ?.split("=")[1];
+    const cookieHeader = socket.handshake.headers.cookie;
+    const jwtCookie = cookieHeader
+      ?.split(";")
+      .map((c) => c.trim())
+      .find((row) => row.startsWith("jwt="));
+    const token = jwtCookie?.slice(4);
 
     if (!token) {
       console.log("Socket connection rejected: No token provided");

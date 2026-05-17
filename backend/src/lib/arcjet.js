@@ -2,14 +2,17 @@ import arcjet, { shield, detectBot, slidingWindow } from "@arcjet/node";
 
 import { ENV } from "./env.js";
 
+const isProduction = ENV.NODE_ENV === "production";
+const ruleMode = isProduction ? "LIVE" : "DRY_RUN";
+
 const aj = arcjet({
-  key: ENV.ARCJET_KEY,
+  key: ENV.ARCJET_API_KEY,
   rules: [
     // Shield protects your app from common attacks e.g. SQL injection
-    shield({ mode: "LIVE" }),
+    shield({ mode: ruleMode }),
     // Create a bot detection rule
     detectBot({
-      mode: "LIVE", // Blocks requests. Use "DRY_RUN" to log only
+      mode: ruleMode,
       // Block all bots except the following
       allow: [
         "CATEGORY:SEARCH_ENGINE", // Google, Bing, etc
@@ -21,7 +24,7 @@ const aj = arcjet({
     }),
     // Create a token bucket rate limit. Other algorithms are supported.
     slidingWindow({
-      mode: "LIVE", // Blocks requests. Use "DRY_RUN" to log only
+      mode: ruleMode,
       max: 100,
       interval: 60,
     }),

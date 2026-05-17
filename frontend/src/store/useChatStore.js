@@ -1,12 +1,43 @@
 import { create } from "zustand";
 import { axiosInstance } from "../lib/axios";
+import { getApiErrorMessage } from "../lib/apiError";
+import { isSameId, toId } from "../lib/ids";
 import toast from "react-hot-toast";
 import { useAuthStore } from "./useAuthStore";
+
+const notificationSound = new Audio("/sounds/notification.mp3");
+
+const loadUnreadCounts = () => {
+  try {
+    return JSON.parse(localStorage.getItem("unreadCounts") || "{}");
+  } catch {
+    return {};
+  }
+};
+
+const saveUnreadCounts = (counts) => {
+  localStorage.setItem("unreadCounts", JSON.stringify(counts));
+};
+
+function isConversationMessage(message, myId, partnerId) {
+  const senderId = toId(message.senderId);
+  const receiverId = toId(message.receiverId);
+
+  return (
+    (senderId === partnerId && receiverId === myId) ||
+    (senderId === myId && receiverId === partnerId)
+  );
+}
+
+function messageExists(messages, msgId) {
+  return messages.some((m) => toId(m._id) === msgId);
+}
 
 export const useChatStore = create((set, get) => ({
   allContacts: [],
   chats: [],
   messages: [],
+  unreadCounts: loadUnreadCounts(),
   activeTab: "chats",
   selectedUser: null,
   isUsersLoading: false,
@@ -19,26 +50,72 @@ export const useChatStore = create((set, get) => ({
   },
 
   setActiveTab: (tab) => set({ activeTab: tab }),
-  setSelectedUser: (selectedUser) => set({ selectedUser }),
+
+  clearUnread: (userId) => {
+    const id = toId(userId);
+    set((state) => {
+      if (!state.unreadCounts[id]) return state;
+      const unreadCounts = { ...state.unreadCounts };
+      delete unreadCounts[id];
+      saveUnreadCounts(unreadCounts);
+      return { unreadCounts };
+    });
+  },
+
+  incrementUnread: (userId) => {
+    const id = toId(userId);
+    set((state) => {
+      const unreadCounts = {
+        ...state.unreadCounts,
+        [id]: (state.unreadCounts[id] || 0) + 1,
+      };
+      saveUnreadCounts(unreadCounts);
+      return { unreadCounts };
+    });
+  },
+
+  setSelectedUser: (selectedUser) => {
+    if (selectedUser?._id) {
+      get().clearUnread(selectedUser._id);
+    }
+    set({ selectedUser });
+  },
+
+  reset: () => {
+    saveUnreadCounts({});
+    set({
+      allContacts: [],
+      chats: [],
+      messages: [],
+      unreadCounts: {},
+      activeTab: "chats",
+      selectedUser: null,
+      isUsersLoading: false,
+      isMessagesLoading: false,
+    });
+  },
 
   getAllContacts: async () => {
     set({ isUsersLoading: true });
     try {
       const res = await axiosInstance.get("/messages/contacts");
-      set({ allContacts: res.data });
+      set({ allContacts: Array.isArray(res.data) ? res.data : [] });
     } catch (error) {
-      toast.error(error.response.data.message);
+      set({ allContacts: [] });
+      toast.error(getApiErrorMessage(error, "Failed to load contacts"));
     } finally {
       set({ isUsersLoading: false });
     }
   },
+
   getMyChatPartners: async () => {
     set({ isUsersLoading: true });
     try {
       const res = await axiosInstance.get("/messages/chats");
-      set({ chats: res.data });
+      set({ chats: Array.isArray(res.data) ? res.data : [] });
     } catch (error) {
-      toast.error(error.response.data.message);
+      set({ chats: [] });
+      toast.error(getApiErrorMessage(error, "Failed to load chats"));
     } finally {
       set({ isUsersLoading: false });
     }
@@ -46,74 +123,96 @@ export const useChatStore = create((set, get) => ({
 
   getMessagesByUserId: async (userId) => {
     set({ isMessagesLoading: true });
+    get().clearUnread(userId);
+
     try {
-      const res = await axiosInstance.get(`/messages/${userId}`);
-      set({ messages: res.data });
+      const res = await axiosInstance.get(`/messages/user/${userId}`);
+      set({ messages: Array.isArray(res.data) ? res.data : [] });
     } catch (error) {
-      toast.error(error.response?.data?.message || "Something went wrong");
+      set({ messages: [] });
+      toast.error(getApiErrorMessage(error, "Something went wrong"));
     } finally {
       set({ isMessagesLoading: false });
     }
   },
 
-  sendMessage: async (messageData) => {
-    const { selectedUser, messages } = get();
+  handleIncomingMessage: (newMessage) => {
+    const { selectedUser, messages, isSoundEnabled } = get();
     const { authUser } = useAuthStore.getState();
+    if (!authUser) return;
+
+    const myId = toId(authUser._id);
+    const senderId = toId(newMessage.senderId);
+
+    // Sender already sees the message via optimistic update + API response
+    if (isSameId(senderId, myId)) return;
+
+    const msgId = toId(newMessage._id);
+    const partnerId = senderId;
+
+    const isViewingThisChat =
+      selectedUser &&
+      isConversationMessage(newMessage, myId, toId(selectedUser._id));
+
+    if (isViewingThisChat) {
+      if (!messageExists(messages, msgId)) {
+        set({ messages: [...messages, newMessage] });
+      }
+
+      if (isSoundEnabled) {
+        notificationSound.currentTime = 0;
+        notificationSound.play().catch((e) => console.log("Audio play failed:", e));
+      }
+    } else {
+      get().incrementUnread(partnerId);
+
+      if (isSoundEnabled) {
+        notificationSound.currentTime = 0;
+        notificationSound.play().catch((e) => console.log("Audio play failed:", e));
+      }
+    }
+  },
+
+  sendMessage: async (messageData) => {
+    const { selectedUser } = get();
+    const { authUser } = useAuthStore.getState();
+    if (!selectedUser || !authUser) return;
 
     const tempId = `temp-${Date.now()}`;
 
     const optimisticMessage = {
       _id: tempId,
-      senderId: authUser._id,
-      receiverId: selectedUser._id,
+      senderId: toId(authUser._id),
+      receiverId: toId(selectedUser._id),
       text: messageData.text,
       image: messageData.image,
       createdAt: new Date().toISOString(),
-      isOptimistic: true, // flag to identify optimistic messages (optional)
+      isOptimistic: true,
     };
-    // immidetaly update the ui by adding the message
-    set({ messages: [...messages, optimisticMessage] });
+
+    set((state) => ({ messages: [...state.messages, optimisticMessage] }));
 
     try {
       const res = await axiosInstance.post(
         `/messages/send/${selectedUser._id}`,
         messageData,
       );
-      set({ messages: messages.concat(res.data) });
+
+      set((state) => {
+        const withoutTemp = state.messages.filter((msg) => toId(msg._id) !== tempId);
+        const savedId = toId(res.data._id);
+
+        if (messageExists(withoutTemp, savedId)) {
+          return { messages: withoutTemp };
+        }
+
+        return { messages: [...withoutTemp, res.data] };
+      });
     } catch (error) {
-      // remove optimistic message on failure
-      set({ messages: messages });
-      toast.error(error.response?.data?.message || "Something went wrong");
+      set((state) => ({
+        messages: state.messages.filter((msg) => toId(msg._id) !== tempId),
+      }));
+      toast.error(getApiErrorMessage(error, "Something went wrong"));
     }
-  },
-
-  subscribeToMessages: () => {
-    const { selectedUser, isSoundEnabled } = get();
-    if (!selectedUser) return;
-
-    const socket = useAuthStore.getState().socket;
-
-    socket.on("newMessage", (newMessage) => {
-      const isMessageSentFromSelectedUser =
-        newMessage.senderId === selectedUser._id.toString();
-      if (!isMessageSentFromSelectedUser) return;
-
-      const currentMessages = get().messages;
-      set({ messages: [...currentMessages, newMessage] });
-
-      if (isSoundEnabled) {
-        const notificationSound = new Audio("/sounds/notification.mp3");
-
-        notificationSound.currentTime = 0; // reset to start
-        notificationSound
-          .play()
-          .catch((e) => console.log("Audio play failed:", e));
-      }
-    });
-  },
-
-  unsubscribeFromMessages: () => {
-    const socket = useAuthStore.getState().socket;
-    socket.off("newMessage");
   },
 }));
