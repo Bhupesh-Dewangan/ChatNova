@@ -92,25 +92,45 @@ export const sendMessage = async (req, res) => {
 export const getChatPartners = async (req, res) => {
   try {
     const loggedInUserId = req.user._id;
+    const myId = loggedInUserId.toString();
 
-    // find all the messages where the logged-in user is either sender or receiver
     const messages = await Message.find({
       $or: [{ senderId: loggedInUserId }, { receiverId: loggedInUserId }],
-    });
+    })
+      .sort({ createdAt: -1 })
+      .select("senderId receiverId createdAt")
+      .lean();
 
-    const chatPartnerIds = [
-      ...new Set(
-        messages.map((msg) =>
-          msg.senderId.toString() === loggedInUserId.toString()
-            ? msg.receiverId.toString()
-            : msg.senderId.toString()
-        )
-      ),
-    ];
+    const partnerLastMessageAt = new Map();
 
-    const chatPartners = await User.find({ _id: { $in: chatPartnerIds } }).select("-password");
+    for (const msg of messages) {
+      const partnerId =
+        msg.senderId.toString() === myId
+          ? msg.receiverId.toString()
+          : msg.senderId.toString();
 
-    res.status(200).json(chatPartners);
+      if (!partnerLastMessageAt.has(partnerId)) {
+        partnerLastMessageAt.set(partnerId, msg.createdAt);
+      }
+    }
+
+    const chatPartnerIds = [...partnerLastMessageAt.keys()];
+    if (chatPartnerIds.length === 0) {
+      return res.status(200).json([]);
+    }
+
+    const chatPartners = await User.find({ _id: { $in: chatPartnerIds } })
+      .select("-password")
+      .lean();
+
+    const sortedPartners = chatPartners
+      .map((user) => ({
+        ...user,
+        lastMessageAt: partnerLastMessageAt.get(user._id.toString()),
+      }))
+      .sort((a, b) => new Date(b.lastMessageAt) - new Date(a.lastMessageAt));
+
+    res.status(200).json(sortedPartners);
   } catch (error) {
     console.error("Error in getChatPartners: ", error.message);
     res.status(500).json({ message: "Internal server error" });

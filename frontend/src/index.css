@@ -34,3 +34,19 @@
   hover:text-cyan-500 text-sm transition-colors;
 }
 
+.message-input {
+  color: #fff;
+}
+
+.message-input::placeholder {
+  color: rgb(148 163 184);
+}
+
+.message-input:-webkit-autofill,
+.message-input:-webkit-autofill:hover,
+.message-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #fff;
+  -webkit-box-shadow: 0 0 0 1000px rgb(30 41 59 / 0.5) inset;
+  transition: background-color 9999s ease-in-out 0s;
+}
+

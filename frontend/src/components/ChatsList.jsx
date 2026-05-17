@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useChatStore } from "../store/useChatStore";
 import UsersLoadingSkeleton from "./UsersLoadingSkeleton";
 import NoChatsFound from "./NoChatsFound";
@@ -15,12 +15,20 @@ function ChatsList() {
     getMyChatPartners();
   }, [getMyChatPartners]);
 
+  const sortedChats = useMemo(
+    () =>
+      [...chats].sort(
+        (a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0),
+      ),
+    [chats],
+  );
+
   if (isUsersLoading) return <UsersLoadingSkeleton />;
   if (!Array.isArray(chats) || chats.length === 0) return <NoChatsFound />;
 
   return (
     <>
-      {chats.map((chat) => (
+      {sortedChats.map((chat) => (
         <div
           key={chat._id}
           className="bg-cyan-500/10 p-4 rounded-lg cursor-pointer hover:bg-cyan-500/20 transition-colors"

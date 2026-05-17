@@ -33,6 +33,12 @@ function messageExists(messages, msgId) {
   return messages.some((m) => toId(m._id) === msgId);
 }
 
+function sortChatsByRecent(chats) {
+  return [...chats].sort(
+    (a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0),
+  );
+}
+
 export const useChatStore = create((set, get) => ({
   allContacts: [],
   chats: [],
@@ -81,6 +87,20 @@ export const useChatStore = create((set, get) => ({
     set({ selectedUser });
   },
 
+  bumpChatToTop: (partnerId, createdAt = new Date().toISOString()) => {
+    const id = toId(partnerId);
+
+    set((state) => {
+      const chat = state.chats.find((c) => toId(c._id) === id);
+      if (!chat) return state;
+
+      const updatedChat = { ...chat, lastMessageAt: createdAt };
+      const otherChats = state.chats.filter((c) => toId(c._id) !== id);
+
+      return { chats: sortChatsByRecent([updatedChat, ...otherChats]) };
+    });
+  },
+
   reset: () => {
     saveUnreadCounts({});
     set({
@@ -112,7 +132,9 @@ export const useChatStore = create((set, get) => ({
     set({ isUsersLoading: true });
     try {
       const res = await axiosInstance.get("/messages/chats");
-      set({ chats: Array.isArray(res.data) ? res.data : [] });
+      set({
+        chats: Array.isArray(res.data) ? sortChatsByRecent(res.data) : [],
+      });
     } catch (error) {
       set({ chats: [] });
       toast.error(getApiErrorMessage(error, "Failed to load chats"));
@@ -171,6 +193,13 @@ export const useChatStore = create((set, get) => ({
         notificationSound.play().catch((e) => console.log("Audio play failed:", e));
       }
     }
+
+    const inChats = get().chats.some((c) => toId(c._id) === partnerId);
+    if (inChats) {
+      get().bumpChatToTop(partnerId, newMessage.createdAt);
+    } else {
+      get().getMyChatPartners();
+    }
   },
 
   sendMessage: async (messageData) => {
@@ -191,6 +220,7 @@ export const useChatStore = create((set, get) => ({
     };
 
     set((state) => ({ messages: [...state.messages, optimisticMessage] }));
+    get().bumpChatToTop(selectedUser._id, optimisticMessage.createdAt);
 
     try {
       const res = await axiosInstance.post(
@@ -208,6 +238,14 @@ export const useChatStore = create((set, get) => ({
 
         return { messages: [...withoutTemp, res.data] };
       });
+
+      const partnerId = toId(selectedUser._id);
+      const inChats = get().chats.some((c) => toId(c._id) === partnerId);
+      if (inChats) {
+        get().bumpChatToTop(partnerId, res.data.createdAt);
+      } else {
+        get().getMyChatPartners();
+      }
     } catch (error) {
       set((state) => ({
         messages: state.messages.filter((msg) => toId(msg._id) !== tempId),
