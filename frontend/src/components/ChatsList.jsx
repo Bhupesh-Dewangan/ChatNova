@@ -31,12 +31,12 @@ function ChatsList() {
       {sortedChats.map((chat) => (
         <div
           key={chat._id}
-          className="bg-cyan-500/10 p-4 rounded-lg cursor-pointer hover:bg-cyan-500/20 transition-colors"
+          className="bg-cyan-500/10 py-2 px-4 rounded-lg cursor-pointer hover:bg-cyan-500/20 transition-colors"
           onClick={() => setSelectedUser(chat)}
         >
           <div className="flex items-center gap-3">
             <div className={`avatar ${isOnline(onlineUsers, chat._id) ? "online" : "offline"}`}>
-              <div className="size-12 rounded-full">
+              <div className="size-10 rounded-full">
                 <img src={chat.profilePic || "/avatar.png"} alt={chat.fullName} />
               </div>
             </div>
